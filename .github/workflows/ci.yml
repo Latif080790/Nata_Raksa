@@ -1,0 +1,112 @@
+name: Nata Raksa CI — 7-Gate Quality Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  gate-1-contract-and-preflight:
+    name: "Gate 1 & 7: OpenAPI Contract & Preflight"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install contract checker dependencies
+        run: pip install -r tools/requirements.txt
+      - name: Verify OpenAPI v1.0.0 baseline SHA-256 & operationId parity
+        run: python3 tools/check_contract.py
+      - name: Run foundation mock tests
+        run: node --test tests/foundation.test.mjs
+      - name: Run repository preflight check
+        run: node tools/preflight.mjs
+      - name: Validate Docker Compose syntax
+        run: docker compose -f ops/compose.yaml config > /dev/null
+
+  gate-2-3-4-frontend:
+    name: "Gate 2, 3 & 4: Frontend TypeCheck (vue-tsc), Lint & Vitest"
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        if: hashFiles('web/package-lock.json') != ''
+        run: npm ci
+      - name: "Gate 2: Full TypeScript check (vue-tsc --noEmit)"
+        if: hashFiles('web/package-lock.json') != ''
+        run: npm run typecheck
+      - name: "Gate 3: ESLint"
+        if: hashFiles('web/package-lock.json') != ''
+        run: npm run lint
+      - name: "Gate 4: Vitest unit tests"
+        if: hashFiles('web/package-lock.json') != ''
+        run: npm run test:unit
+
+  gate-3-4-5-backend-and-pg18-rls:
+    name: "Gate 3, 4 & 5: Laravel 13 (PHP 8.5), PostgreSQL 18 Schema & RLS"
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: nata_raksa_test
+          POSTGRES_USER: nr_test
+          POSTGRES_PASSWORD: nr_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: "Gate 5: Apply PostgreSQL 18 baseline schema & RLS controls"
+        env:
+          PGPASSWORD: nr_test_password
+        run: |
+          psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/baseline/01_schema.sql
+          psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/baseline/02_controls.sql
+      - name: Setup PHP 8.5
+        if: hashFiles('api/composer.lock') != ''
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: pdo_pgsql, pgsql, intl, mbstring, zip
+      - name: Install Composer dependencies & run Pest/PHPUnit + Lint
+        if: hashFiles('api/composer.lock') != ''
+        working-directory: api
+        run: |
+          composer install --no-interaction --prefer-dist
+          ./vendor/bin/pint --test
+          php artisan test
+
+  gate-6-e2e-playwright:
+    name: "Gate 6: Playwright E2E (360px & 1280px)"
+    runs-on: ubuntu-latest
+    needs: [gate-2-3-4-frontend, gate-3-4-5-backend-and-pg18-rls]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run Playwright E2E suite (active after web bootstrap)
+        if: hashFiles('web/package-lock.json') != ''
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e

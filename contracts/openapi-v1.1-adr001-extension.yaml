@@ -1,0 +1,63 @@
+openapi: 3.1.0
+info:
+  title: Aplikasi Nata Raksa — Ekstensi Kontrak v1.1 (ADR-001 Opsi 1)
+  version: 1.1.0-draft
+  description: >
+    Ekstensi terkunci dari NR-DOC-012 untuk menyelesaikan ADR-001 tanpa memodifikasi
+    skema Ticket v1 (additionalProperties: false) pada NR-DOC-009_OpenAPI_Nata_Raksa.yaml.
+paths:
+  /api/v1/tickets/{ticketId}/attachments:
+    get:
+      operationId: listTicketAttachments
+      summary: Daftar proyeksi lampiran foto/berkas privat milik satu tiket
+      description: >
+        Memeriksa izin akses tiket dan izin akses berkas secara bersamaan di Laravel Policy
+        dan PostgreSQL 18 RLS. Tidak mengembalikan URL publik permanen; unduhan tetap
+        melalui operasi openEvidence / presigned URL berbatas waktu.
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Daftar ringkas lampiran yang berhak dilihat pemanggil
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ticket_id, items]
+                properties:
+                  ticket_id:
+                    type: string
+                    format: uuid
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [file_id, mime_type, size_bytes, status, uploaded_at]
+                      properties:
+                        file_id:
+                          type: string
+                          format: uuid
+                        mime_type:
+                          type: string
+                        size_bytes:
+                          type: integer
+                          minimum: 1
+                        status:
+                          type: string
+                          enum: [pending, clean, rejected]
+                        uploaded_at:
+                          type: string
+                          format: date-time
+        "401":
+          description: Belum terautentikasi
+        "403":
+          description: Tidak memiliki izin atas tiket atau lampiran
+        "404":
+          description: Tiket tidak ditemukan pada cakupan klien/cabang pemanggil

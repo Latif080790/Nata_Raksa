@@ -1,0 +1,118 @@
+{
+  "file": "NR-DOC-009_OpenAPI_Nata_Raksa.yaml",
+  "sha256": "1e1b3fb6f4d416c7d5264c45af5ae52ddf699ffef0d335a0aa3909c3ef0e76b8",
+  "version": "1.0.0",
+  "paths": 119,
+  "operations": 128,
+  "refs": 1313,
+  "selected": {
+    "csrfCookie": {
+      "method": "GET",
+      "path": "/sanctum/csrf-cookie",
+      "status": 204,
+      "headers": []
+    },
+    "login": {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200,
+      "headers": [
+        "X-XSRF-TOKEN"
+      ]
+    },
+    "challenge": {
+      "method": "POST",
+      "path": "/api/v1/auth/mfa",
+      "status": 200,
+      "headers": [
+        "X-XSRF-TOKEN"
+      ]
+    },
+    "me": {
+      "method": "GET",
+      "path": "/api/v1/me",
+      "status": 200,
+      "headers": []
+    },
+    "logout": {
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "status": 204,
+      "headers": [
+        "X-XSRF-TOKEN"
+      ]
+    },
+    "revokeSession": {
+      "method": "POST",
+      "path": "/api/v1/accounts/{accountId}/revocations",
+      "status": 200,
+      "headers": [
+        "X-Mandate-Id",
+        "X-XSRF-TOKEN",
+        "Idempotency-Key"
+      ]
+    },
+    "withdrawMandate": {
+      "method": "POST",
+      "path": "/api/v1/mandates/{mandateId}/revocations",
+      "status": 200,
+      "headers": [
+        "X-Mandate-Id",
+        "X-XSRF-TOKEN",
+        "Idempotency-Key"
+      ]
+    },
+    "createTicket": {
+      "method": "POST",
+      "path": "/api/v1/tickets",
+      "status": 201,
+      "headers": [
+        "X-Mandate-Id",
+        "X-XSRF-TOKEN",
+        "Idempotency-Key"
+      ]
+    },
+    "listTickets": {
+      "method": "GET",
+      "path": "/api/v1/tickets",
+      "status": 200,
+      "headers": [
+        "X-Mandate-Id"
+      ]
+    },
+    "getTicket": {
+      "method": "GET",
+      "path": "/api/v1/tickets/{ticketId}",
+      "status": 200,
+      "headers": [
+        "X-Mandate-Id"
+      ]
+    },
+    "upload": {
+      "method": "POST",
+      "path": "/api/v1/files",
+      "status": 201,
+      "headers": [
+        "X-Mandate-Id",
+        "X-XSRF-TOKEN",
+        "Idempotency-Key"
+      ]
+    },
+    "fileStatus": {
+      "method": "GET",
+      "path": "/api/v1/files/{fileId}",
+      "status": 200,
+      "headers": [
+        "X-Mandate-Id"
+      ]
+    },
+    "openEvidence": {
+      "method": "GET",
+      "path": "/api/v1/files/{fileId}/content",
+      "status": 200,
+      "headers": [
+        "X-Mandate-Id"
+      ]
+    }
+  }
+}

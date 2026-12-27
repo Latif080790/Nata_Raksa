@@ -1,0 +1,4 @@
+119 path, 128 operationId unik, 1313 referensi lokal terurai
+13 operasi cocok dengan metode, path, status sukses dan header wajib
+7 contoh inline cocok dengan skema JSON terkait
+Cakupan terbatas. Belum memvalidasi seluruh spesifikasi OpenAPI atau server.

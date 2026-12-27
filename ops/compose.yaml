@@ -1,0 +1,146 @@
+# Aplikasi Nata Raksa — Development Stack (Tahap 1: Docker Compose Lokal)
+# Mengacu pada NR-DOC-012 (Penguncian Arsitektur Final, 27 Desember 2026)
+
+name: nata-raksa-dev
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - api
+      - web
+    networks:
+      - nr-net
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-nata_raksa}
+      POSTGRES_USER: ${DB_USERNAME:-nr_app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-nr_dev_secret_change_me}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../db/baseline/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../db/baseline/02_controls.sql:/docker-entrypoint-initdb.d/02_controls.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-nr_app} -d ${DB_DATABASE:-nata_raksa}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - nr-net
+
+  api:
+    build:
+      context: .
+      dockerfile: api.Dockerfile
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.5}
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - ../api:/var/www/html
+    environment:
+      APP_ENV: local
+      APP_URL: http://localhost:${APP_PORT:-8080}
+      DB_CONNECTION: pgsql
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE:-nata_raksa}
+      DB_USERNAME: ${DB_USERNAME:-nr_app}
+      DB_PASSWORD: ${DB_PASSWORD:-nr_dev_secret_change_me}
+      QUEUE_CONNECTION: database
+      FILESYSTEM_DISK: s3
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-nr_minio}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-nr_minio_secret_change_me}
+      AWS_DEFAULT_REGION: ap-southeast-3
+      AWS_BUCKET: ${MINIO_BUCKET:-nata-raksa-private}
+      AWS_ENDPOINT: http://minio:9000
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      MAIL_MAILER: smtp
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks:
+      - nr-net
+
+  worker:
+    build:
+      context: .
+      dockerfile: api.Dockerfile
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.5}
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["sh", "-c", "if [ -f artisan ]; then php artisan queue:work --tries=3 --backoff=5,15,60; else echo 'Waiting for api/artisan bootstrap...'; sleep 3600; fi"]
+    volumes:
+      - ../api:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - nr-net
+
+  web:
+    image: node:24-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: ["sh", "-c", "if [ -f package-lock.json ]; then npm run dev -- --host 0.0.0.0 --port 5173; else echo 'Waiting for web/package-lock.json bootstrap...'; sleep 3600; fi"]
+    volumes:
+      - ../web:/app
+    ports:
+      - "5173:5173"
+    networks:
+      - nr-net
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-nr_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-nr_minio_secret_change_me}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    networks:
+      - nr-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    profiles: ["scale"]
+    ports:
+      - "6379:6379"
+    networks:
+      - nr-net
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+    networks:
+      - nr-net
+
+volumes:
+  pgdata:
+  miniodata:
+
+networks:
+  nr-net:
+    driver: bridge

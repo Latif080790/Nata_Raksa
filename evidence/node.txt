@@ -1,0 +1,34 @@
+✔ Sidik YAML acuan dan pemetaan 13 operasi (3.939119ms)
+✔ csrfCookie | bentuk permintaan dan pembacaan respons tiruan (3.450812ms)
+✔ login | bentuk permintaan dan pembacaan respons tiruan (4.571922ms)
+✔ challenge | bentuk permintaan dan pembacaan respons tiruan (0.558869ms)
+✔ me | bentuk permintaan dan pembacaan respons tiruan (0.593681ms)
+✔ logout | bentuk permintaan dan pembacaan respons tiruan (0.269283ms)
+✔ revokeSession | bentuk permintaan dan pembacaan respons tiruan (1.289585ms)
+✔ withdrawMandate | bentuk permintaan dan pembacaan respons tiruan (0.770516ms)
+✔ createTicket | bentuk permintaan dan pembacaan respons tiruan (0.742063ms)
+✔ listTickets | bentuk permintaan dan pembacaan respons tiruan (0.93233ms)
+✔ getTicket | bentuk permintaan dan pembacaan respons tiruan (1.064338ms)
+✔ upload | bentuk permintaan dan pembacaan respons tiruan (2.187254ms)
+✔ fileStatus | bentuk permintaan dan pembacaan respons tiruan (0.518307ms)
+✔ openEvidence | bentuk permintaan dan pembacaan respons tiruan (12.66101ms)
+✔ Tidak mengirim POST tanpa CSRF (0.769725ms)
+✔ Mandat atau kunci kosong menghentikan pengiriman (0.457844ms)
+✔ Rentang limit dan kewajiban site_id (0.266648ms)
+✔ Respons terlambat tidak dibuka setelah reset (0.190233ms)
+✔ Galat 401 diteruskan tanpa percobaan otomatis (0.500383ms)
+✔ Galat 403 diteruskan tanpa percobaan otomatis (0.249698ms)
+✔ Galat 404 diteruskan tanpa percobaan otomatis (0.12084ms)
+✔ Galat 409 diteruskan tanpa percobaan otomatis (0.324468ms)
+✔ Galat 422 diteruskan tanpa percobaan otomatis (0.172156ms)
+✔ Galat 503 diteruskan tanpa percobaan otomatis (0.221749ms)
+✔ Konten HTML tidak dikembalikan sebagai foto (0.228413ms)
+✔ Permintaan ulang mempertahankan kunci dan isi dari pemanggil (0.461641ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 286.005342

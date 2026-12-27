@@ -1,0 +1,14 @@
+﻿operationId,HTTP,Path,Sukses,PRD,Aksi,Header wajib,Kandidat (cek lagi izin objek),Dependensi
+csrfCookie,GET,/sanctum/csrf-cookie,204,AKS01,bootstrap,,,auth
+login,POST,/api/v1/auth/login,200,AKS01,bootstrap,X-XSRF-TOKEN,,auth
+challenge,POST,/api/v1/auth/mfa,200,AKS01,bootstrap,X-XSRF-TOKEN,,auth
+me,GET,/api/v1/me,200,AKS02,self,,,auth
+logout,POST,/api/v1/auth/logout,204,AKS01,self,X-XSRF-TOKEN,,auth
+revokeSession,POST,/api/v1/accounts/{accountId}/revocations,200,AKS01,tindakan_khusus,X-Mandate-Id | X-XSRF-TOKEN | Idempotency-Key,AD,auth
+withdrawMandate,POST,/api/v1/mandates/{mandateId}/revocations,200,AKS04,tindakan_khusus,X-Mandate-Id | X-XSRF-TOKEN | Idempotency-Key,OW | PK,policy
+createTicket,POST,/api/v1/tickets,201,TIK01,buat,X-Mandate-Id | X-XSRF-TOKEN | Idempotency-Key,OP | TP | TK | FL | MK | KO,service
+listTickets,GET,/api/v1/tickets,200,TIK01,lihat,X-Mandate-Id,OP | TP | TK | FL | MK | KO,service
+getTicket,GET,/api/v1/tickets/{ticketId},200,TIK05,lihat,X-Mandate-Id,TP | OP | SP | TK | FL | MK | KO,service
+upload,POST,/api/v1/files,201,INT01,buat,X-Mandate-Id | X-XSRF-TOKEN | Idempotency-Key,OW | AD | OP | TP | PM | SP | ES | DS | PB | GD | FK | OT | TK | FL | VD | SK | MK | KO | PK | KK,connector
+fileStatus,GET,/api/v1/files/{fileId},200,INT01,lihat,X-Mandate-Id,OW | AD | OP | TP | PM | SP | ES | DS | PB | GD | FK | OT | TK | FL | VD | SK | MK | KO | PK | KK,connector
+openEvidence,GET,/api/v1/files/{fileId}/content,200,INT01,lihat,X-Mandate-Id,OW | AD | OP | TP | PM | SP | ES | DS | PB | GD | FK | OT | TK | FL | VD | SK | MK | KO | PK | KK,connector
