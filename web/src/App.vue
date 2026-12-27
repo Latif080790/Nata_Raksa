@@ -2,6 +2,13 @@
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { ApiFailure, client } from './api/client.ts'
 import type { CreateTicketInput, Me, Role, Ticket } from './api/contract.ts'
+import {
+  sprint1Client,
+  type Asset,
+  type InboxItem,
+  type Site,
+  type TimelineItem
+} from './api/sprint1.ts'
 
 type AttachmentProjection = {
   file_id: string
@@ -12,6 +19,7 @@ type AttachmentProjection = {
 }
 
 const api = client()
+const s1Api = sprint1Client()
 
 const locale = ref<'id' | 'en'>('id')
 const dict = {
@@ -28,7 +36,9 @@ const dict = {
     verifyBtn: 'Verifikasi Kode',
     logoutBtn: 'Keluar',
     siteLabel: 'Lokasi / Outlet Aktif',
-    reportTitle: 'Laporkan Kerusakan',
+    reportTitle: 'Laporkan Kerusakan Cepat',
+    qrLookupLabel: 'Pindai / Cari Kode Aset atau QR (opsional)',
+    qrLookupBtn: 'Cek Unit',
     symptomLabel: 'Gejala Kerusakan (maks. 4.000 karakter)',
     impactLabel: 'Dampak Operasional (maks. 255 karakter)',
     photoLabel: 'Foto Bukti Privat (opsional)',
@@ -41,11 +51,15 @@ const dict = {
     searchPlaceholder: 'Cari gejala atau nomor...',
     refreshBtn: 'Muat Daftar',
     nextPageBtn: 'Berikutnya',
-    detailTitle: 'Rincian Tiket',
+    detailTitle: 'Rincian Tiket & Jam SLA',
     openPhotoBtn: 'Buka Foto Bukti',
     closeDetailBtn: 'Tutup Rincian',
+    triageTitle: 'Triase & Kendali PIC (TIK05 / SLA02)',
+    assetsTitle: 'Register Aset Outlet (AST01)',
+    inboxTitle: 'Karantina Pesan WhatsApp Masuk (TIK02)',
     adminTitle: 'Kendali Sesi & Mandat',
-    logoutUnconfirmed: 'Tampilan lokal telah dikunci, namun status penutupan sesi di server belum terkonfirmasi.'
+    logoutUnconfirmed:
+      'Tampilan lokal telah dikunci, namun status penutupan sesi di server belum terkonfirmasi.'
   },
   en: {
     appTitle: 'Nata Raksa • Operations',
@@ -60,7 +74,9 @@ const dict = {
     verifyBtn: 'Verify Code',
     logoutBtn: 'Sign Out',
     siteLabel: 'Active Site / Outlet',
-    reportTitle: 'Report Facility Issue',
+    reportTitle: 'Fast Facility Issue Report',
+    qrLookupLabel: 'Scan / Lookup Asset Code or QR (optional)',
+    qrLookupBtn: 'Lookup Unit',
     symptomLabel: 'Issue Symptom (max 4,000 chars)',
     impactLabel: 'Operational Impact (max 255 chars)',
     photoLabel: 'Private Photo Evidence (optional)',
@@ -73,11 +89,15 @@ const dict = {
     searchPlaceholder: 'Search symptom or number...',
     refreshBtn: 'Load List',
     nextPageBtn: 'Next Page',
-    detailTitle: 'Ticket Details',
+    detailTitle: 'Ticket Details & SLA Clock',
     openPhotoBtn: 'Open Photo Evidence',
     closeDetailBtn: 'Close Details',
+    triageTitle: 'PIC Triage & SLA Actions (TIK05 / SLA02)',
+    assetsTitle: 'Outlet Asset Registry (AST01)',
+    inboxTitle: 'Quarantined WhatsApp Inbox (TIK02)',
     adminTitle: 'Session & Mandate Control',
-    logoutUnconfirmed: 'Local view is locked, but server session closure could not be confirmed.'
+    logoutUnconfirmed:
+      'Local view is locked, but server session closure could not be confirmed.'
   }
 } as const
 
@@ -92,6 +112,10 @@ const loginForm = reactive({ login: '', password: '' })
 const mfaForm = reactive({ challenge_id: '', code: '' })
 const me = ref<Me | null>(null)
 const selectedSiteId = ref('')
+const siteDirectory = ref<Record<string, Site>>({})
+
+const qrSearchCode = ref('')
+const matchedAsset = ref<Asset | null>(null)
 
 const draft = reactive({
   symptom: '',
@@ -110,8 +134,24 @@ const tickets = ref<Ticket[]>([])
 const nextCursor = ref<string | undefined>(undefined)
 const selectedTicket = ref<Ticket | null>(null)
 const ticketAttachments = ref<AttachmentProjection[]>([])
+const ticketTimeline = ref<TimelineItem[]>([])
 const evidencePreviewUrl = ref('')
 const recentUploadedIds = reactive<Record<string, string[]>>({})
+
+const triageForm = reactive({
+  priority: 'P2' as 'P1' | 'P2' | 'P3',
+  reason: '',
+  inspectionNeeded: true
+})
+const slaTimeForm = reactive({
+  event: 'response' as 'response' | 'arrival' | 'restoration' | 'follow_up',
+  note: ''
+})
+const closureReason = ref('')
+
+const siteAssets = ref<Asset[]>([])
+const newAssetForm = reactive({ code: '', kind: '', area: '', serialNumber: '' })
+const inboxItems = ref<InboxItem[]>([])
 
 const revokeForm = reactive({ accountId: '', reason: '' })
 const withdrawForm = reactive({ mandateId: '', baseRevision: 1, reason: '' })
@@ -129,6 +169,11 @@ function clearViewContext() {
   nextCursor.value = undefined
   selectedTicket.value = null
   ticketAttachments.value = []
+  ticketTimeline.value = []
+  matchedAsset.value = null
+  qrSearchCode.value = ''
+  siteAssets.value = []
+  inboxItems.value = []
   draft.uploadedFileId = ''
   draft.uploadFailed = false
   draft.recordedNumber = ''
@@ -144,21 +189,59 @@ const availableSites = computed(() => {
   return Array.from(set)
 })
 
-function findMandate(actions: string[], siteId?: string): Role | undefined {
+function siteDisplayLabel(siteId: string, index: number): string {
+  const known = siteDirectory.value[siteId]
+  if (known) {
+    return `${known.name} (${known.zone})`
+  }
+  return `Outlet Terdaftar #${index + 1}`
+}
+
+function findMandate(actions: string[], siteId?: string, roles?: string[]): Role | undefined {
   if (!me.value) return undefined
   const now = Date.now()
   return me.value.roles.find((r) => {
     const validTime = Number.isNaN(Date.parse(r.expires_at)) || Date.parse(r.expires_at) > now
     const matchSite = !siteId || r.site_id === siteId
-    return validTime && matchSite && actions.includes(r.action)
+    const matchRole = !roles || roles.includes(r.code)
+    return validTime && matchSite && matchRole && actions.includes(r.action)
   })
 }
 
+const activeRolesSummary = computed(() => {
+  if (!me.value) return ''
+  const codes = Array.from(new Set(me.value.roles.map((r) => r.code)))
+  return codes.join(', ')
+})
+
+const sitesMandate = computed(() => findMandate(['KLI01', 'site.list', 'site.read']))
 const createMandate = computed(() => findMandate(['TIK01', 'ticket.create'], selectedSiteId.value))
-const listMandate = computed(() => findMandate(['TIK01', 'ticket.list', 'ticket.create'], selectedSiteId.value))
+const listMandate = computed(() =>
+  findMandate(['TIK01', 'ticket.list', 'ticket.create'], selectedSiteId.value)
+)
 const detailMandate = computed(() => findMandate(['TIK05', 'ticket.read'], selectedSiteId.value))
-const uploadMandate = computed(() => findMandate(['INT01', 'file.upload', 'TIK01'], selectedSiteId.value))
-const fileReadMandate = computed(() => findMandate(['INT01', 'file.read', 'TIK01', 'TIK05'], selectedSiteId.value))
+const triageMandate = computed(() =>
+  findMandate(['TIK05', 'ticket.triage'], selectedSiteId.value, ['TP'])
+)
+const timelineReadMandate = computed(() =>
+  findMandate(['SLA02', 'TIK05', 'TIK01'], selectedSiteId.value)
+)
+const timelineWriteMandate = computed(() =>
+  findMandate(['SLA02'], selectedSiteId.value, ['OP', 'TP', 'SP', 'TK', 'FL'])
+)
+const assetScanMandate = computed(() =>
+  findMandate(['AST02', 'AST01'], selectedSiteId.value, ['TP', 'SP', 'TK', 'FL', 'MK', 'KO'])
+)
+const assetManageMandate = computed(() =>
+  findMandate(['AST01'], selectedSiteId.value, ['TP', 'SP', 'TK', 'FL'])
+)
+const inboxMandate = computed(() => findMandate(['TIK02'], undefined, ['OP', 'TP']))
+const uploadMandate = computed(() =>
+  findMandate(['INT01', 'file.upload', 'TIK01'], selectedSiteId.value)
+)
+const fileReadMandate = computed(() =>
+  findMandate(['INT01', 'file.read', 'TIK01', 'TIK05'], selectedSiteId.value)
+)
 const revokeSessionMandate = computed(() => findMandate(['AKS01', 'session.revoke']))
 const withdrawMandateRole = computed(() => findMandate(['AKS04', 'mandate.withdraw']))
 
@@ -184,6 +267,20 @@ function readXsrfCookie(): string | undefined {
     ?.slice(11)
 }
 
+async function refreshSiteDirectory() {
+  if (!sitesMandate.value) return
+  try {
+    const page = await s1Api.sites(sitesMandate.value.mandate_id, undefined, 50)
+    const nextMap: Record<string, Site> = {}
+    for (const s of page.items) {
+      nextMap[s.id] = s
+    }
+    siteDirectory.value = nextMap
+  } catch {
+    // Biarkan label fallback outlet bila mandat KLI01 tidak mencakup direktori penuh
+  }
+}
+
 async function handleLogin() {
   errorMessage.value = ''
   infoMessage.value = ''
@@ -199,7 +296,7 @@ async function handleLogin() {
       return
     }
     const profile = await api.me()
-    applyAuthenticatedProfile(profile)
+    await applyAuthenticatedProfile(profile)
   } catch (err) {
     errorMessage.value = formatError(err)
   } finally {
@@ -216,7 +313,7 @@ async function handleMfa() {
       code: mfaForm.code.trim()
     })
     mfaForm.code = ''
-    applyAuthenticatedProfile(profile)
+    await applyAuthenticatedProfile(profile)
   } catch (err) {
     errorMessage.value = formatError(err)
   } finally {
@@ -224,16 +321,19 @@ async function handleMfa() {
   }
 }
 
-function applyAuthenticatedProfile(profile: Me) {
+async function applyAuthenticatedProfile(profile: Me) {
   clearViewContext()
+  siteDirectory.value = {}
   me.value = profile
   authStage.value = 'ready'
   const sites = Array.from(new Set(profile.roles.map((r) => r.site_id).filter(Boolean)))
   selectedSiteId.value = sites[0] ?? ''
+  await refreshSiteDirectory()
 }
 
 function handleSiteSwitch() {
   api.reset()
+  s1Api.reset()
   clearViewContext()
   errorMessage.value = ''
   infoMessage.value = ''
@@ -243,13 +343,34 @@ async function handleLogout() {
   errorMessage.value = ''
   infoMessage.value = ''
   clearViewContext()
+  siteDirectory.value = {}
   me.value = null
   selectedSiteId.value = ''
   authStage.value = 'login'
+  s1Api.reset()
   try {
     await api.logout()
   } catch {
     errorMessage.value = t.value.logoutUnconfirmed
+  }
+}
+
+async function handleAssetLookup() {
+  errorMessage.value = ''
+  matchedAsset.value = null
+  if (!selectedSiteId.value || !assetScanMandate.value || !qrSearchCode.value.trim()) return
+  busy.value = true
+  try {
+    matchedAsset.value = await s1Api.scanAsset(
+      assetScanMandate.value.mandate_id,
+      selectedSiteId.value,
+      qrSearchCode.value
+    )
+    infoMessage.value = `Unit teridentifikasi: ${matchedAsset.value.code} (${matchedAsset.value.kind})`
+  } catch (err) {
+    errorMessage.value = formatError(err)
+  } finally {
+    busy.value = false
   }
 }
 
@@ -330,6 +451,7 @@ async function submitTicket(skipPhoto = false) {
       site_id: selectedSiteId.value,
       symptom,
       impact,
+      ...(matchedAsset.value ? { asset_id: matchedAsset.value.id } : {}),
       ...(verifiedAttachmentId ? { attachment_ids: [verifiedAttachmentId] } : {})
     }
 
@@ -346,6 +468,8 @@ async function submitTicket(skipPhoto = false) {
     draft.ticketKey = ''
     draft.photoKey = ''
     draft.uploadFailed = false
+    matchedAsset.value = null
+    qrSearchCode.value = ''
     infoMessage.value = `${t.value.ticketRecorded}: ${created.number}`
     await loadTickets()
   } catch (err) {
@@ -393,6 +517,7 @@ async function inspectTicket(ticketId: string) {
   errorMessage.value = ''
   revokeBlobUrl()
   ticketAttachments.value = []
+  ticketTimeline.value = []
   if (!detailMandate.value) {
     errorMessage.value = 'Mandat rincian tiket (TIK05) tidak tersedia.'
     return
@@ -421,8 +546,167 @@ async function inspectTicket(ticketId: string) {
         uploaded_at: new Date().toISOString()
       }))
     }
+
+    if (timelineReadMandate.value) {
+      const tl = await s1Api.timeline(timelineReadMandate.value.mandate_id, ticketId)
+      ticketTimeline.value = tl.items
+    }
   } catch (err) {
     selectedTicket.value = null
+    errorMessage.value = formatError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleTriageTicket() {
+  if (!selectedTicket.value || !triageMandate.value || !me.value) return
+  errorMessage.value = ''
+  infoMessage.value = ''
+  busy.value = true
+  try {
+    if (!readXsrfCookie()) await api.csrfCookie()
+    const updated = await s1Api.triage(
+      triageMandate.value.mandate_id,
+      crypto.randomUUID(),
+      selectedTicket.value.id,
+      {
+        base_revision: selectedTicket.value.revision,
+        priority: triageForm.priority,
+        pic_id: me.value.person_id,
+        reason: triageForm.reason.trim(),
+        inspection_needed: triageForm.inspectionNeeded
+      }
+    )
+    selectedTicket.value = updated
+    triageForm.reason = ''
+    infoMessage.value = `Triase ${updated.number} ditetapkan (${updated.priority ?? ''}).`
+    if (timelineReadMandate.value) {
+      const tl = await s1Api.timeline(timelineReadMandate.value.mandate_id, updated.id)
+      ticketTimeline.value = tl.items
+    }
+    if (listMandate.value) await loadTickets()
+  } catch (err) {
+    errorMessage.value = formatError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleRecordSlaTime() {
+  if (!selectedTicket.value || !timelineWriteMandate.value) return
+  errorMessage.value = ''
+  infoMessage.value = ''
+  busy.value = true
+  try {
+    if (!readXsrfCookie()) await api.csrfCookie()
+    await s1Api.recordTime(
+      timelineWriteMandate.value.mandate_id,
+      crypto.randomUUID(),
+      selectedTicket.value.id,
+      {
+        event: slaTimeForm.event,
+        occurred_at: new Date().toISOString(),
+        ...(slaTimeForm.note.trim() ? { note: slaTimeForm.note.trim() } : {})
+      }
+    )
+    slaTimeForm.note = ''
+    infoMessage.value = `Waktu SLA (${slaTimeForm.event}) berhasil dicatat.`
+    await inspectTicket(selectedTicket.value.id)
+  } catch (err) {
+    errorMessage.value = formatError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleResolveTicket() {
+  if (!selectedTicket.value || !triageMandate.value || !closureReason.value.trim()) return
+  errorMessage.value = ''
+  infoMessage.value = ''
+  busy.value = true
+  try {
+    if (!readXsrfCookie()) await api.csrfCookie()
+    const closed = await s1Api.resolveTicket(
+      triageMandate.value.mandate_id,
+      crypto.randomUUID(),
+      selectedTicket.value.id,
+      {
+        base_revision: selectedTicket.value.revision,
+        reason: closureReason.value.trim()
+      }
+    )
+    selectedTicket.value = closed
+    closureReason.value = ''
+    infoMessage.value = `Tiket ${closed.number} telah ditutup.`
+    if (listMandate.value) await loadTickets()
+  } catch (err) {
+    errorMessage.value = formatError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function loadSiteAssets() {
+  if (!selectedSiteId.value || !assetManageMandate.value) return
+  errorMessage.value = ''
+  busy.value = true
+  try {
+    const page = await s1Api.assetList(
+      assetManageMandate.value.mandate_id,
+      selectedSiteId.value,
+      undefined,
+      25
+    )
+    siteAssets.value = page.items
+  } catch (err) {
+    errorMessage.value = formatError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleCreateAsset() {
+  if (!selectedSiteId.value || !assetManageMandate.value) return
+  errorMessage.value = ''
+  infoMessage.value = ''
+  busy.value = true
+  try {
+    if (!readXsrfCookie()) await api.csrfCookie()
+    const created = await s1Api.createAsset(
+      assetManageMandate.value.mandate_id,
+      crypto.randomUUID(),
+      {
+        site_id: selectedSiteId.value,
+        code: newAssetForm.code.trim(),
+        kind: newAssetForm.kind.trim(),
+        ...(newAssetForm.area.trim() ? { area: newAssetForm.area.trim() } : {}),
+        ...(newAssetForm.serialNumber.trim()
+          ? { serial_number: newAssetForm.serialNumber.trim() }
+          : {})
+      }
+    )
+    newAssetForm.code = ''
+    newAssetForm.kind = ''
+    newAssetForm.area = ''
+    newAssetForm.serialNumber = ''
+    infoMessage.value = `Aset ${created.code} terdaftar.`
+    await loadSiteAssets()
+  } catch (err) {
+    errorMessage.value = formatError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function loadPendingInbox() {
+  if (!inboxMandate.value) return
+  errorMessage.value = ''
+  busy.value = true
+  try {
+    const page = await s1Api.pendingMessages(inboxMandate.value.mandate_id)
+    inboxItems.value = page.items
+  } catch (err) {
     errorMessage.value = formatError(err)
   } finally {
     busy.value = false
@@ -460,7 +744,7 @@ async function handleRevokeSession() {
       revokeForm.accountId.trim(),
       { reason: revokeForm.reason.trim() }
     )
-    infoMessage.value = `Sesi akun ${res.id} dicabut (revisi ${res.revision}).`
+    infoMessage.value = `Sesi akun berhasil dicabut (revisi ${res.revision}).`
   } catch (err) {
     errorMessage.value = formatError(err)
   } finally {
@@ -484,7 +768,7 @@ async function handleWithdrawMandate() {
         reason: withdrawForm.reason.trim()
       }
     )
-    infoMessage.value = `Mandat ${res.id} berstatus ${res.state} (revisi ${res.revision}).`
+    infoMessage.value = `Mandat berhasil ditarik (${res.state}, revisi ${res.revision}).`
   } catch (err) {
     errorMessage.value = formatError(err)
   } finally {
@@ -554,7 +838,12 @@ onBeforeUnmount(() => {
               required
             />
           </label>
-          <button type="submit" class="nr-btn nr-btn-primary" style="width: 100%" :disabled="busy">
+          <button
+            type="submit"
+            class="nr-btn nr-btn-primary"
+            style="width: 100%"
+            :disabled="busy"
+          >
             {{ t.signInBtn }}
           </button>
         </form>
@@ -583,7 +872,12 @@ onBeforeUnmount(() => {
               required
             />
           </label>
-          <button type="submit" class="nr-btn nr-btn-primary" style="width: 100%" :disabled="busy">
+          <button
+            type="submit"
+            class="nr-btn nr-btn-primary"
+            style="width: 100%"
+            :disabled="busy"
+          >
             {{ t.verifyBtn }}
           </button>
         </form>
@@ -603,7 +897,7 @@ onBeforeUnmount(() => {
           <div>
             <strong>{{ me?.name }}</strong>
             <div style="color: var(--nr-muted); font-size: 12px">
-              ID: {{ me?.person_id }} • Mandat aktif: {{ me?.roles.length ?? 0 }}
+              Peran: {{ activeRolesSummary }} • Mandat aktif: {{ me?.roles.length ?? 0 }}
             </div>
           </div>
           <label style="min-width: 260px">
@@ -611,8 +905,8 @@ onBeforeUnmount(() => {
               {{ t.siteLabel }}
             </span>
             <select v-model="selectedSiteId" class="nr-select" @change="handleSiteSwitch">
-              <option v-for="sid in availableSites" :key="sid" :value="sid">
-                {{ sid }}
+              <option v-for="(sid, idx) in availableSites" :key="sid" :value="sid">
+                {{ siteDisplayLabel(sid, idx) }}
               </option>
             </select>
           </label>
@@ -626,12 +920,42 @@ onBeforeUnmount(() => {
             <span v-if="draft.stage === 'draft'" class="nr-badge nr-status-reported">
               {{ t.draftSaved }}
             </span>
-            <span v-else-if="draft.stage === 'checking_photo'" class="nr-badge nr-status-quarantine">
+            <span
+              v-else-if="draft.stage === 'checking_photo'"
+              class="nr-badge nr-status-quarantine"
+            >
               {{ t.photoChecking }}
             </span>
             <span v-else-if="draft.stage === 'recorded'" class="nr-badge nr-status-verified">
               {{ t.ticketRecorded }} ({{ draft.recordedNumber }})
             </span>
+          </div>
+
+          <div v-if="assetScanMandate" class="nr-field">
+            <span>{{ t.qrLookupLabel }}</span>
+            <div style="display: flex; gap: 8px">
+              <input
+                v-model="qrSearchCode"
+                class="nr-input"
+                type="text"
+                placeholder="Mis. AC-KASIR-01"
+              />
+              <button
+                type="button"
+                class="nr-btn"
+                :disabled="busy || !qrSearchCode.trim()"
+                @click="handleAssetLookup"
+              >
+                {{ t.qrLookupBtn }}
+              </button>
+            </div>
+            <div
+              v-if="matchedAsset"
+              style="margin-top: 6px; font-size: 12px; color: var(--nr-action); font-weight: 600"
+            >
+              Terhubung ke unit: {{ matchedAsset.code }} • {{ matchedAsset.kind }}
+              {{ matchedAsset.area ? '• ' + matchedAsset.area : '' }}
+            </div>
           </div>
 
           <form @submit.prevent="submitTicket(false)">
@@ -728,7 +1052,12 @@ onBeforeUnmount(() => {
             >
               <div class="nr-row-between">
                 <strong style="color: var(--nr-action)">{{ item.number }}</strong>
-                <span class="nr-badge nr-status-reported">{{ item.state }}</span>
+                <div style="display: flex; gap: 6px; align-items: center">
+                  <span v-if="item.priority" class="nr-badge nr-status-quarantine">
+                    {{ item.priority }}
+                  </span>
+                  <span class="nr-badge nr-status-reported">{{ item.state }}</span>
+                </div>
               </div>
               <div style="font-weight: 600">{{ item.symptom }}</div>
               <small style="color: var(--nr-muted)">
@@ -764,25 +1093,37 @@ onBeforeUnmount(() => {
                 {{ t.closeDetailBtn }}
               </button>
             </div>
-            <p style="margin: 4px 0"><strong>Status:</strong> {{ selectedTicket.state }}</p>
+            <p style="margin: 4px 0">
+              <strong>Status:</strong> {{ selectedTicket.state }}
+              <span v-if="selectedTicket.priority"> • Prioritas {{ selectedTicket.priority }}</span>
+            </p>
             <p style="margin: 4px 0"><strong>Gejala:</strong> {{ selectedTicket.symptom }}</p>
             <p style="margin: 4px 0"><strong>Dampak:</strong> {{ selectedTicket.impact }}</p>
             <p style="margin: 4px 0">
-              <strong>Waktu Masuk:</strong> {{ selectedTicket.first_report_at }}
+              <strong>Waktu Masuk Pertama:</strong> {{ selectedTicket.first_report_at }}
             </p>
+
+            <div v-if="ticketTimeline.length" style="margin-top: 12px">
+              <strong style="display: block; margin-bottom: 6px">Linimasa SLA (SLA02):</strong>
+              <ul style="margin: 0; padding-left: 18px; font-size: 12.5px">
+                <li v-for="ev in ticketTimeline" :key="ev.id">
+                  <strong>{{ ev.event }}</strong> — {{ ev.occurred_at }}
+                </li>
+              </ul>
+            </div>
 
             <div v-if="ticketAttachments.length" style="margin-top: 12px">
               <strong style="display: block; margin-bottom: 8px">Lampiran Bukti Privat:</strong>
               <div style="display: flex; gap: 8px; flex-wrap: wrap">
                 <button
-                  v-for="att in ticketAttachments"
+                  v-for="(att, idx) in ticketAttachments"
                   :key="att.file_id"
                   type="button"
                   class="nr-btn"
                   :disabled="busy || att.status !== 'clean'"
                   @click="openPhotoEvidence(att.file_id)"
                 >
-                  {{ t.openPhotoBtn }} ({{ att.status }})
+                  {{ t.openPhotoBtn }} #{{ idx + 1 }} ({{ att.status }})
                 </button>
               </div>
             </div>
@@ -791,12 +1132,161 @@ onBeforeUnmount(() => {
               <img
                 :src="evidencePreviewUrl"
                 alt="Bukti privat tiket"
-                style="max-width: 100%; max-height: 320px; border-radius: 10px; border: 1px solid var(--nr-edge)"
+                style="
+                  max-width: 100%;
+                  max-height: 320px;
+                  border-radius: 10px;
+                  border: 1px solid var(--nr-edge);
+                "
               />
+            </div>
+
+            <div
+              v-if="triageMandate || timelineWriteMandate"
+              style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--nr-edge)"
+            >
+              <strong style="display: block; margin-bottom: 10px">{{ t.triageTitle }}</strong>
+
+              <form
+                v-if="triageMandate && selectedTicket.state !== 'closed'"
+                style="margin-bottom: 12px"
+                @submit.prevent="handleTriageTicket"
+              >
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
+                  <select v-model="triageForm.priority" class="nr-select" style="width: 110px">
+                    <option value="P1">P1 (Darurat)</option>
+                    <option value="P2">P2 (Penting)</option>
+                    <option value="P3">P3 (Terjadwal)</option>
+                  </select>
+                  <input
+                    v-model="triageForm.reason"
+                    class="nr-input"
+                    style="flex: 1; min-width: 180px"
+                    type="text"
+                    placeholder="Alasan penetapan prioritas..."
+                    required
+                  />
+                  <button type="submit" class="nr-btn nr-btn-primary" :disabled="busy">
+                    Tetapkan Triase
+                  </button>
+                </div>
+              </form>
+
+              <form
+                v-if="timelineWriteMandate && selectedTicket.state !== 'closed'"
+                style="margin-bottom: 12px"
+                @submit.prevent="handleRecordSlaTime"
+              >
+                <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                  <select v-model="slaTimeForm.event" class="nr-select" style="width: 150px">
+                    <option value="response">Respons Manusia</option>
+                    <option value="arrival">Tiba di Lokasi</option>
+                    <option value="restoration">Layanan Pulih</option>
+                    <option value="follow_up">Tindak Lanjut</option>
+                  </select>
+                  <input
+                    v-model="slaTimeForm.note"
+                    class="nr-input"
+                    style="flex: 1; min-width: 160px"
+                    type="text"
+                    placeholder="Catatan waktu SLA..."
+                  />
+                  <button type="submit" class="nr-btn" :disabled="busy">Catat Waktu</button>
+                </div>
+              </form>
+
+              <form
+                v-if="triageMandate && selectedTicket.state !== 'closed'"
+                @submit.prevent="handleResolveTicket"
+              >
+                <div style="display: flex; gap: 8px; flex-wrap: wrap">
+                  <input
+                    v-model="closureReason"
+                    class="nr-input"
+                    style="flex: 1; min-width: 180px"
+                    type="text"
+                    placeholder="Ringkasan penyelesaian untuk penutupan tiket..."
+                    required
+                  />
+                  <button type="submit" class="nr-btn" :disabled="busy">Tutup Tiket</button>
+                </div>
+              </form>
             </div>
           </div>
         </section>
       </div>
+
+      <section
+        v-if="assetManageMandate || inboxMandate"
+        class="nr-panel"
+        style="margin-top: 20px"
+      >
+        <div class="nr-grid">
+          <div v-if="assetManageMandate">
+            <div class="nr-row-between" style="margin-bottom: 12px">
+              <h2 style="margin: 0; font-size: 18px">{{ t.assetsTitle }}</h2>
+              <button type="button" class="nr-btn" :disabled="busy" @click="loadSiteAssets">
+                Muat Aset
+              </button>
+            </div>
+            <form style="margin-bottom: 14px" @submit.prevent="handleCreateAsset">
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px">
+                <input
+                  v-model="newAssetForm.code"
+                  class="nr-input"
+                  style="flex: 1; min-width: 130px"
+                  type="text"
+                  placeholder="Kode unit (mis. AC-01)"
+                  required
+                />
+                <input
+                  v-model="newAssetForm.kind"
+                  class="nr-input"
+                  style="flex: 1; min-width: 130px"
+                  type="text"
+                  placeholder="Jenis (mis. hvac_split)"
+                  required
+                />
+                <input
+                  v-model="newAssetForm.area"
+                  class="nr-input"
+                  style="flex: 1; min-width: 130px"
+                  type="text"
+                  placeholder="Area (opsional)"
+                />
+              </div>
+              <button type="submit" class="nr-btn nr-btn-primary" :disabled="busy">
+                Daftarkan Unit Aset
+              </button>
+            </form>
+            <ul v-if="siteAssets.length" style="margin: 0; padding-left: 18px; font-size: 13px">
+              <li v-for="ast in siteAssets" :key="ast.id">
+                <strong>{{ ast.code }}</strong> • {{ ast.kind }}
+                {{ ast.area ? '• ' + ast.area : '' }} ({{ ast.state }})
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="inboxMandate">
+            <div class="nr-row-between" style="margin-bottom: 12px">
+              <h2 style="margin: 0; font-size: 18px">{{ t.inboxTitle }}</h2>
+              <button type="button" class="nr-btn" :disabled="busy" @click="loadPendingInbox">
+                Periksa Karantina
+              </button>
+            </div>
+            <p style="margin: 0 0 10px; font-size: 12.5px; color: var(--nr-muted)">
+              Pengirim belum dikenal ditahan tanpa balasan data lokasi sampai diverifikasi Admin
+              Layanan.
+            </p>
+            <ul v-if="inboxItems.length" style="margin: 0; padding-left: 18px; font-size: 13px">
+              <li v-for="(msg, idx) in inboxItems" :key="msg.id">
+                Pesan Karantina #{{ idx + 1 }} • <strong>{{ msg.state }}</strong> •
+                {{ msg.sent_at }}
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
 
       <section
         v-if="revokeSessionMandate || withdrawMandateRole"
@@ -807,7 +1297,7 @@ onBeforeUnmount(() => {
         <div class="nr-grid">
           <form v-if="revokeSessionMandate" @submit.prevent="handleRevokeSession">
             <label class="nr-field">
-              <span>Cabut Sesi Akun (Account UUID)</span>
+              <span>Cabut Sesi Akun (Kode Akun)</span>
               <input v-model="revokeForm.accountId" class="nr-input" type="text" required />
             </label>
             <label class="nr-field">
@@ -821,11 +1311,11 @@ onBeforeUnmount(() => {
 
           <form v-if="withdrawMandateRole" @submit.prevent="handleWithdrawMandate">
             <label class="nr-field">
-              <span>Tarik Mandat (Mandate UUID)</span>
+              <span>Tarik Mandat (Kode Mandat)</span>
               <input v-model="withdrawForm.mandateId" class="nr-input" type="text" required />
             </label>
             <label class="nr-field">
-              <span>Base Revision</span>
+              <span>Revisi Dasar</span>
               <input
                 v-model.number="withdrawForm.baseRevision"
                 class="nr-input"
