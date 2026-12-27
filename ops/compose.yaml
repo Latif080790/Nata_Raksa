@@ -32,6 +32,7 @@ services:
       - ../db/baseline/02_controls.sql:/docker-entrypoint-initdb.d/02_controls.sql:ro
       - ../db/migrations/03_sprint0_foundation.sql:/docker-entrypoint-initdb.d/03_sprint0_foundation.sql:ro
       - ../db/migrations/04_sprint1_foundation.sql:/docker-entrypoint-initdb.d/04_sprint1_foundation.sql:ro
+      - ../db/migrations/05_sprint2_foundation.sql:/docker-entrypoint-initdb.d/05_sprint2_foundation.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_OWNER_USER:-nr_owner} -d ${DB_DATABASE:-nata_raksa}"]
       interval: 5s

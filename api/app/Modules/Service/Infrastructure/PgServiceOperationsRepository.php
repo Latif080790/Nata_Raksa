@@ -521,6 +521,19 @@ final class PgServiceOperationsRepository
             throw ProblemException::conflict('INVALID_TICKET_STATE', "Tiket berstatus '{$ticket->state}' tidak dapat ditutup.");
         }
 
+        // T14: Tiket induk tidak boleh ditutup apabila masih ada WO aktif yang belum diterima (accepted/cancelled)
+        $incompleteWoRow = DB::selectOne(
+            "SELECT count(*)::int AS cnt FROM field.wo WHERE ticket_id = ?::uuid AND state NOT IN ('accepted', 'cancelled')",
+            [$ticketId]
+        );
+        $incompleteCount = (int) ($incompleteWoRow->cnt ?? 0);
+        if ($incompleteCount > 0) {
+            throw ProblemException::conflict(
+                'INCOMPLETE_WORK_ORDERS',
+                "Tiket belum dapat ditutup karena masih terdapat {$incompleteCount} perintah kerja yang belum diterima."
+            );
+        }
+
         $newRevision = $currentRev + 1;
         DB::update(
             "UPDATE svc.ticket

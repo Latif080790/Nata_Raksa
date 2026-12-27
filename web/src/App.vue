@@ -9,6 +9,7 @@ import {
   type Site,
   type TimelineItem
 } from './api/sprint1.ts'
+import Stage2Workspace from './components/Stage2Workspace.vue'
 
 type AttachmentProjection = {
   file_id: string
@@ -1215,6 +1216,8 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </div>
+
+      <Stage2Workspace v-if="me" :me="me" :site-id="selectedSiteId" />
 
       <section
         v-if="assetManageMandate || inboxMandate"

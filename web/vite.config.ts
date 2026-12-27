@@ -10,7 +10,13 @@ export default defineConfig({
       manifest: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
-        navigateFallbackDenylist: [/^\/api\//, /^\/sanctum\//]
+        navigateFallbackDenylist: [/^\/api\//, /^\/sanctum\//, /^\/webhooks\//],
+        runtimeCaching: [
+          {
+            urlPattern: /^\/(api|sanctum|webhooks)\//,
+            handler: 'NetworkOnly'
+          }
+        ]
       }
     })
   ],
