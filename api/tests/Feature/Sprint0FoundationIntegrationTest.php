@@ -95,8 +95,8 @@ final class Sprint0FoundationIntegrationTest extends TestCase
              FROM pg_tables
              WHERE schemaname IN ('nr','iam','assets','svc','field','costs','fin','projects','docs','bridge')"
         );
-        $this->assertSame(66, (int) $rlsRow->total_tables);
-        $this->assertSame(66, (int) $rlsRow->rls_enabled);
+        $this->assertSame(69, (int) $rlsRow->total_tables);
+        $this->assertSame(69, (int) $rlsRow->rls_enabled);
     }
 
     public function test_it02_connection_reuse_and_privilege_isolation(): void

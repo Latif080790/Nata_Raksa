@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Delivery\Application;
 
+use App\Modules\Delivery\Domain\EvidenceFileVerifierPort;
 use App\Modules\Delivery\Infrastructure\PgFileRepository;
 use App\Modules\Identity\Application\TransactionalMandateRunner;
 use App\Modules\Identity\Domain\IdentityGatewayPort;
@@ -16,7 +17,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
-final class PrivateFileService implements AttachmentVerifierPort
+final class PrivateFileService implements AttachmentVerifierPort, EvidenceFileVerifierPort
 {
     private const ALLOWED_PURPOSES = ['ticket', 'visit', 'qc', 'receipt', 'project', 'document'];
 
@@ -296,6 +297,41 @@ final class PrivateFileService implements AttachmentVerifierPort
                     'Lampiran foto ini sudah pernah ditautkan ke tiket lain.'
                 );
             }
+        }
+    }
+
+    public function assertVerifiedEvidenceFile(
+        MandateContext $mandate,
+        string $fileId,
+        ?string $expectedSiteId = null,
+    ): void {
+        $meta = $this->repository->findVisibleFileMetadata($fileId);
+        if ($meta === null) {
+            throw ProblemException::forbidden(
+                'Berkas bukti tidak ditemukan atau berasal dari cakupan di luar kewenangan Anda.',
+                'EVIDENCE_FORBIDDEN'
+            );
+        }
+
+        if (strtolower($meta['client_id']) !== strtolower($mandate->clientId)) {
+            throw ProblemException::forbidden(
+                'Berkas bukti berada di luar klien mandat aktif.',
+                'EVIDENCE_SCOPE_MISMATCH'
+            );
+        }
+
+        if ($expectedSiteId !== null && strtolower($meta['site_id']) !== strtolower($expectedSiteId)) {
+            throw ProblemException::forbidden(
+                'Berkas bukti tidak berada pada lokasi (site_id) yang sesuai.',
+                'EVIDENCE_SITE_MISMATCH'
+            );
+        }
+
+        if ($meta['state'] !== 'verified') {
+            throw ProblemException::conflict(
+                'FILE_NOT_VERIFIED',
+                "Berkas bukti masih berstatus '{$meta['state']}' dan belum dapat digunakan."
+            );
         }
     }
 

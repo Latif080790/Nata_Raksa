@@ -7,6 +7,7 @@ use App\Modules\Identity\Http\AuthController;
 use App\Modules\Identity\Http\AuthenticateSessionMiddleware;
 use App\Modules\Identity\Http\ProblemResponseFactory;
 use App\Modules\Identity\Http\VerifyCsrfHeaderMiddleware;
+use App\Modules\Service\Http\WhatsAppWebhookController;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -24,6 +25,10 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function (): void {
             Route::middleware([EncryptCookies::class])
                 ->get('/sanctum/csrf-cookie', [AuthController::class, 'csrfCookie']);
+
+            // TIK02: Webhook eksternal WhatsApp Cloud API (tanpa sesi browser, diverifikasi HMAC)
+            Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'waVerify']);
+            Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'waReceive']);
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
@@ -33,20 +38,23 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->is('sanctum/*') || $request->expectsJson(),
-        );
+        $isApiLike = static fn (Request $request): bool => $request->is('api/*')
+            || $request->is('sanctum/*')
+            || $request->is('webhooks/*')
+            || $request->expectsJson();
 
-        $exceptions->render(function (ProblemException $e, Request $request) {
-            if ($request->is('api/*') || $request->is('sanctum/*') || $request->expectsJson()) {
+        $exceptions->shouldRenderJsonWhen($isApiLike);
+
+        $exceptions->render(function (ProblemException $e, Request $request) use ($isApiLike) {
+            if ($isApiLike($request)) {
                 return ProblemResponseFactory::fromException($e);
             }
 
             return null;
         });
 
-        $exceptions->render(function (HttpExceptionInterface $e, Request $request) {
-            if ($request->is('api/*') || $request->is('sanctum/*') || $request->expectsJson()) {
+        $exceptions->render(function (HttpExceptionInterface $e, Request $request) use ($isApiLike) {
+            if ($isApiLike($request)) {
                 $status = $e->getStatusCode();
                 $problem = new ProblemException(
                     httpStatus: $status,
@@ -61,8 +69,8 @@ return Application::configure(basePath: dirname(__DIR__))
             return null;
         });
 
-        $exceptions->render(function (Throwable $e, Request $request) {
-            if ($request->is('api/*') || $request->is('sanctum/*') || $request->expectsJson()) {
+        $exceptions->render(function (Throwable $e, Request $request) use ($isApiLike) {
+            if ($isApiLike($request)) {
                 return ProblemResponseFactory::internalError();
             }
 

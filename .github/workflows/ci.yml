@@ -81,7 +81,9 @@ jobs:
           psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/baseline/01_schema.sql
           psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/baseline/02_controls.sql
           psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/migrations/03_sprint0_foundation.sql
+          psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/migrations/04_sprint1_foundation.sql
           psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/seeds/sprint0_4outlets.sql
+          psql -h 127.0.0.1 -U nr_test -d nata_raksa_test -v ON_ERROR_STOP=1 -f db/seeds/sprint1_pilot8outlets.sql
       - name: Setup PHP 8.5
         if: hashFiles('api/composer.lock') != ''
         uses: shivammathur/setup-php@v2
