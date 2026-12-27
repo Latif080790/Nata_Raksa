@@ -275,8 +275,9 @@ final class PgClientRepository
         string $documentId,
         array $parameters,
     ): array {
+        DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['terms:'.$contractId]);
         $contract = DB::selectOne(
-            'SELECT id, client_id FROM nr.contract WHERE id = ?::uuid FOR UPDATE',
+            'SELECT id, client_id FROM nr.contract WHERE id = ?::uuid',
             [$contractId]
         );
         if ($contract === null) {

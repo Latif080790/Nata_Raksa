@@ -960,6 +960,7 @@ CREATE POLICY nr_site_mandate_read ON nr.site
   USING (
     iam.active_mandate_matches(client_id, id, NULL)
     OR iam.active_client_branch_mandate_matches(client_id, branch_id, ARRAY['KLI01'], ARRAY['OP', 'TP', 'FK'])
+    OR iam.active_client_mandate_matches(client_id, ARRAY['KLI02'], ARRAY['OP', 'OW', 'PK'])
     OR (
       iam.active_client_mandate_matches(client_id, ARRAY['KLI01'], ARRAY['MK'])
       AND iam.person_holds_site_mandate(client_id, id)

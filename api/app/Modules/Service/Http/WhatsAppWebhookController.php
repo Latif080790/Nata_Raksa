@@ -16,7 +16,8 @@ final class WhatsAppWebhookController
 
     public function waVerify(Request $request): Response
     {
-        $rawQuery = $this->parseRawDotPreservingQuery((string) $request->server('QUERY_STRING', ''));
+        $qs = (string) ($request->getQueryString() ?? $request->server('QUERY_STRING', ''));
+        $rawQuery = $this->parseRawDotPreservingQuery($qs);
 
         $mode = $rawQuery['hub.mode'] ?? ($request->query('hub_mode') !== null ? (string) $request->query('hub_mode') : null);
         $challenge = $rawQuery['hub.challenge'] ?? ($request->query('hub_challenge') !== null ? (string) $request->query('hub_challenge') : null);

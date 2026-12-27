@@ -8,6 +8,7 @@ use App\Modules\Identity\Domain\MandateContext;
 use App\Modules\Identity\Domain\ProblemException;
 use App\Modules\Service\Domain\SlaClockCalculator;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -208,7 +209,7 @@ final class PgServiceOperationsRepository
                 'SELECT * FROM bridge.verify_inbox_sender(?::uuid, ?::uuid, ?::uuid, ?::uuid, ?::uuid)',
                 [$messageId, $siteId, $contactId, $evidenceId, $requestId]
             );
-        } catch (\Illuminate\Database\QueryException $e) {
+        } catch (QueryException $e) {
             $msg = $e->getMessage();
             if (str_contains($msg, 'inbox_not_found')) {
                 throw ProblemException::notFound('Pesan karantina tidak ditemukan.');
@@ -583,12 +584,12 @@ final class PgServiceOperationsRepository
         }
 
         $setting = DB::selectOne(
-            "SELECT s.id, s.value_json, p.code AS param_code
+            'SELECT s.id, s.value_json, p.code AS param_code
              FROM nr.setting s
              JOIN iam.parameter p ON p.id = s.parameter_id
              WHERE s.id = ?::uuid
                AND s.client_id = ?::uuid
-               AND s.withdrawn_at IS NULL",
+               AND s.withdrawn_at IS NULL',
             [$settingId, (string) $terms->client_id]
         );
         if ($setting === null || (string) $setting->param_code !== 'K03') {
@@ -942,7 +943,7 @@ final class PgServiceOperationsRepository
         string $reason,
     ): array {
         $ticket = DB::selectOne(
-            'SELECT id, number, site_id, priority, state FROM svc.ticket WHERE id = ?::uuid FOR UPDATE',
+            'SELECT id, number, site_id, priority, state FROM svc.ticket WHERE id = ?::uuid',
             [$ticketId]
         );
         if ($ticket === null) {

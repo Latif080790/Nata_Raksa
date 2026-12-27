@@ -76,7 +76,7 @@ final class PgAssetRepository
         string $remarks,
     ): array {
         $survey = DB::selectOne(
-            'SELECT id, site_id, state FROM assets.survey WHERE id = ?::uuid FOR UPDATE',
+            'SELECT id, site_id, state FROM assets.survey WHERE id = ?::uuid',
             [$surveyId]
         );
         if ($survey === null) {
@@ -239,7 +239,7 @@ final class PgAssetRepository
         string $result,
     ): array {
         $finding = DB::selectOne(
-            'SELECT id, site_id, photo_id, severity, resolved_at FROM assets.finding WHERE id = ?::uuid FOR UPDATE',
+            'SELECT id, site_id, photo_id, severity, resolved_at FROM assets.finding WHERE id = ?::uuid',
             [$findingId]
         );
         if ($finding === null) {
@@ -570,12 +570,12 @@ final class PgAssetRepository
         }
 
         $setting = DB::selectOne(
-            "SELECT s.id, s.value_json, p.code AS param_code
+            'SELECT s.id, s.value_json, p.code AS param_code
              FROM nr.setting s
              JOIN iam.parameter p ON p.id = s.parameter_id
              WHERE s.id = ?::uuid
                AND s.withdrawn_at IS NULL
-               AND s.effective_from <= clock_timestamp()",
+               AND s.effective_from <= clock_timestamp()',
             [$settingId]
         );
 
