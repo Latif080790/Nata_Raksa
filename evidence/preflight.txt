@@ -1,7 +1,7 @@
-BELUM ADA db/baseline/01_schema.sql
-BELUM ADA db/baseline/02_controls.sql
-BELUM ADA api/artisan
-BELUM ADA api/composer.lock
-BELUM ADA web/package-lock.json
-BELUM ADA ops/compose.yaml
+ADA db/baseline/01_schema.sql
+ADA db/baseline/02_controls.sql
+ADA api/artisan
+ADA api/composer.lock
+ADA web/package-lock.json
+ADA ops/compose.yaml
 Pemeriksaan keberadaan berkas saja. Verifikasi asal, isi dan uji integrasi tetap diperlukan.

@@ -1,0 +1,15 @@
+{
+  "name": "Nata Raksa • Operasional",
+  "short_name": "Nata Raksa",
+  "display": "standalone",
+  "start_url": "/",
+  "theme_color": "#102f42",
+  "background_color": "#f4f7fa",
+  "icons": [
+    {
+      "src": "/mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

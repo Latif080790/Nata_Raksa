@@ -22,16 +22,17 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_DATABASE:-nata_raksa}
-      POSTGRES_USER: ${DB_USERNAME:-nr_app}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-nr_dev_secret_change_me}
+      POSTGRES_USER: ${DB_OWNER_USER:-nr_owner}
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:-nr_owner_dev_secret}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:-54329}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
       - ../db/baseline/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ../db/baseline/02_controls.sql:/docker-entrypoint-initdb.d/02_controls.sql:ro
+      - ../db/migrations/03_sprint0_foundation.sql:/docker-entrypoint-initdb.d/03_sprint0_foundation.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-nr_app} -d ${DB_DATABASE:-nata_raksa}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_OWNER_USER:-nr_owner} -d ${DB_DATABASE:-nata_raksa}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -55,15 +56,17 @@ services:
       DB_HOST: db
       DB_PORT: 5432
       DB_DATABASE: ${DB_DATABASE:-nata_raksa}
-      DB_USERNAME: ${DB_USERNAME:-nr_app}
-      DB_PASSWORD: ${DB_PASSWORD:-nr_dev_secret_change_me}
-      QUEUE_CONNECTION: database
+      DB_USERNAME: ${DB_USERNAME:-nr_runtime}
+      DB_PASSWORD: ${DB_PASSWORD:-nr_runtime_dev_only}
+      SESSION_DRIVER: array
+      CACHE_STORE: array
+      QUEUE_CONNECTION: sync
       FILESYSTEM_DISK: s3
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-nr_minio}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-nr_minio_secret_change_me}
       AWS_DEFAULT_REGION: ap-southeast-3
       AWS_BUCKET: ${MINIO_BUCKET:-nata-raksa-private}
-      AWS_ENDPOINT: http://minio:9000
+      AWS_ENDPOINT: http://s3:9090
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
       MAIL_MAILER: smtp
       MAIL_HOST: mailpit
@@ -71,7 +74,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      minio:
+      s3:
         condition: service_started
     networks:
       - nr-net
@@ -105,16 +108,15 @@ services:
     networks:
       - nr-net
 
-  minio:
-    image: minio/minio:latest
+  s3:
+    image: adobe/s3mock:latest
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-nr_minio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-nr_minio_secret_change_me}
+      initialBuckets: ${MINIO_BUCKET:-nata-raksa-private}
+      retainFilesOnExit: "true"
+      root: /data
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:${S3_PORT:-9000}:9090"
     volumes:
       - miniodata:/data
     networks:

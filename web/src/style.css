@@ -1,0 +1,275 @@
+:root {
+  --nr-nav: #102f42;
+  --nr-nav-deep: #0c2637;
+  --nr-action: #087970;
+  --nr-action-hover: #065b55;
+  --nr-ink: #142e41;
+  --nr-muted: #647587;
+  --nr-bg: #f4f7fa;
+  --nr-edge: #e1e8ed;
+  --nr-surface: #ffffff;
+  --nr-radius-panel: 15px;
+  --nr-radius-btn: 9px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--nr-ink);
+  background: var(--nr-bg);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+.nr-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.nr-topbar {
+  background: var(--nr-nav);
+  color: #ffffff;
+  min-height: 64px;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.nr-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: -0.4px;
+}
+
+.nr-brand img {
+  width: 34px;
+  height: 34px;
+}
+
+.nr-container {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.nr-auth-wrap {
+  max-width: 460px;
+  margin: 48px auto;
+  padding: 0 16px;
+}
+
+.nr-panel {
+  background: var(--nr-surface);
+  border: 1px solid var(--nr-edge);
+  border-radius: var(--nr-radius-panel);
+  padding: 22px;
+  box-shadow: 0 2px 6px rgba(20, 46, 65, 0.04);
+}
+
+.nr-grid {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .nr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.nr-title {
+  margin: 0 0 4px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+}
+
+.nr-subtitle {
+  margin: 0 0 18px;
+  color: var(--nr-muted);
+  font-size: 13px;
+}
+
+.nr-field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.nr-field span {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.nr-input,
+.nr-textarea,
+.nr-select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cad6de;
+  border-radius: var(--nr-radius-btn);
+  background: #ffffff;
+  font-size: 14px;
+  min-height: 44px;
+}
+
+.nr-textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.nr-input:focus,
+.nr-textarea:focus,
+.nr-select:focus,
+.nr-btn:focus-visible {
+  outline: 3px solid #36b9ae;
+  outline-offset: 2px;
+}
+
+.nr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--nr-radius-btn);
+  border: 1px solid #d9e2e9;
+  background: #ffffff;
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.nr-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nr-btn-primary {
+  background: var(--nr-action);
+  border-color: var(--nr-action);
+  color: #ffffff;
+}
+
+.nr-btn-primary:hover:not(:disabled) {
+  background: var(--nr-action-hover);
+}
+
+.nr-btn-danger {
+  background: #ffe9ea;
+  border-color: #f3c1c3;
+  color: #a1282c;
+}
+
+.nr-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nr-status-reported {
+  color: #2865c2;
+  background: #e8f1ff;
+}
+
+.nr-status-triaged,
+.nr-status-active {
+  color: #057567;
+  background: #dcf5ef;
+}
+
+.nr-status-quarantine {
+  color: #995510;
+  background: #fff1d9;
+}
+
+.nr-status-verified {
+  color: #057567;
+  background: #dcf5ef;
+}
+
+.nr-status-withdrawn {
+  color: #c33d41;
+  background: #ffe9ea;
+}
+
+.nr-alert {
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.nr-alert-error {
+  background: #ffe9ea;
+  color: #9f272b;
+  border: 1px solid #f5c2c4;
+}
+
+.nr-alert-info {
+  background: #e4f5f1;
+  color: #125e59;
+  border: 1px solid #bce5dc;
+}
+
+.nr-ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nr-ticket-card {
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border: 1px solid var(--nr-edge);
+  border-radius: 11px;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nr-ticket-card:hover {
+  border-color: #60b2aa;
+  background: #f9fdfc;
+}
+
+.nr-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
