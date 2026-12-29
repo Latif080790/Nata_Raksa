@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Finance\Infrastructure;
 
+use App\Modules\Field\Domain\FieldWorkPort;
 use App\Modules\Finance\Domain\FinProcessErrorMapper;
+
 use App\Modules\Identity\Application\TransactionalMandateRunner;
 use App\Modules\Identity\Domain\MandateContext;
 use App\Modules\Identity\Domain\ProblemException;
@@ -14,7 +16,8 @@ use Illuminate\Support\Str;
 
 final class PgFinanceRepository
 {
-    /**
+    public function __construct(private readonly FieldWorkPort $fieldWork) {}
+
      * @return array<string, mixed>
      */
     public function getWalletSummary(string $walletId): array
@@ -629,11 +632,11 @@ final class PgFinanceRepository
         string $dueOn,
         string $purpose,
     ): array {
-        $wo = DB::selectOne('SELECT id, client_id, site_id FROM field.wo WHERE id = ?::uuid', [$woId]);
+        $wo = $this->fieldWork->find($woId);
         if ($wo === null) {
             throw ProblemException::notFound('Perintah kerja tidak ditemukan.');
         }
-        if ((string) $wo->site_id !== $mandate->siteId) {
+        if ($wo['site_id'] !== $mandate->siteId) {
             throw ProblemException::forbidden('Perintah kerja berada di luar lokasi mandat.');
         }
 
@@ -649,7 +652,7 @@ final class PgFinanceRepository
             'INSERT INTO fin.advance_request (client_id, site_id, wo_id, cashbook_id, payee, amount, due_on, purpose, state, revision)
              VALUES (?::uuid, ?::uuid, ?::uuid, ?::uuid, ?::uuid, ?, ?::date, ?, ?, 1)
              RETURNING id, state, revision',
-            [(string) $wo->client_id, (string) $wo->site_id, $woId, (string) $cb->id, $mandate->personId, $amountIdr, $dueOn, $purpose, 'pending']
+            [$wo['client_id'], $wo['site_id'], $woId, (string) $cb->id, $mandate->personId, $amountIdr, $dueOn, $purpose, 'pending']
         );
 
         return ['id' => (string) $row->id, 'state' => (string) $row->state, 'revision' => (int) $row->revision];
