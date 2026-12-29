@@ -83,4 +83,29 @@ final class ModuleBoundaryTest extends TestCase
             }
         }
     }
+
+
+    public function test_non_field_modules_never_query_field_work_orders_directly(): void
+    {
+        $base = dirname(__DIR__, 2).'/app/Modules';
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($base));
+
+        /** @var SplFileInfo $file */
+        foreach ($iterator as $file) {
+            if (! $file->isFile() || $file->getExtension() !== 'php') {
+                continue;
+            }
+
+            $normalized = str_replace('\\', '/', $file->getPathname());
+            if (! preg_match('#/app/Modules/([^/]+)/#', $normalized, $matches) || $matches[1] === 'Field') {
+                continue;
+            }
+
+            $this->assertStringNotContainsString(
+                'field.wo',
+                (string) file_get_contents($file->getPathname()),
+                "Module {$matches[1]} must access WO through FieldWorkPort, not field.wo directly."
+            );
+        }
+    }
 }

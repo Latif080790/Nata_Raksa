@@ -18,6 +18,7 @@ final class PgFinanceRepository
 {
     public function __construct(private readonly FieldWorkPort $fieldWork) {}
 
+    /**
      * @return array<string, mixed>
      */
     public function getWalletSummary(string $walletId): array

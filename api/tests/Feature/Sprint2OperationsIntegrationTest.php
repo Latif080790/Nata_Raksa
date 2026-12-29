@@ -825,8 +825,8 @@ final class Sprint2OperationsIntegrationTest extends TestCase
             self::CLIENT_A, self::SITE_A, $walletId, 'credit', $proofId, self::M_OT_DEP02, 'T09-INIT-'.$walletId, gmdate('Y-m-d'),
         ]);
         $t09TicketId = (string) Str::uuid();
-        $pdo->prepare('INSERT INTO svc.ticket (id, client_id, site_id, number, symptom, impact, state, revision, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)')->execute([
-            $t09TicketId, self::CLIENT_A, self::SITE_A, 'TIK-T09-'.Str::random(5), 'Uji T09', 'Tinggi', 'triaged', self::M_KOA_TIK01,
+        $pdo->prepare('INSERT INTO svc.ticket (id, client_id, site_id, number, first_report_at, symptom, impact, state, revision) VALUES (?, ?, ?, ?, clock_timestamp(), ?, ?, ?, 1)')->execute([
+            $t09TicketId, self::CLIENT_A, self::SITE_A, 'TIK-T09-'.Str::random(5), 'Uji T09', 'Tinggi', 'triaged',
         ]);
         foreach ([[$wo1, $q1, $ob1, 'WO-T09-A'], [$wo2, $q2, $ob2, 'WO-T09-B']] as [$w, $q, $ob, $num]) {
             $pdo->prepare('INSERT INTO field.wo (id, client_id, site_id, number, coverage_id, ticket_id, scope, criteria, state, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)')->execute([$w, self::CLIENT_A, self::SITE_A, $num.'-'.Str::random(4), $coverageId, $t09TicketId, 'T09', 'OK', 'assigned']);
@@ -920,8 +920,11 @@ PHP;
      */
     private function uploadUniqueFile(array $auth, string $mandateId, string $purpose): string
     {
-        $pngHeader = "\x89PNG\r\n\x1a\n".random_bytes(24);
-        $file = UploadedFile::fake()->createWithContent("{$purpose}-".Str::random(6).'.png', $pngHeader);
+        $pngBytes = (string) base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+            true
+        );
+        $file = UploadedFile::fake()->createWithContent("{$purpose}-".Str::random(6).'.png', $pngBytes);
         $resp = $this->withCredentials()
             ->withUnencryptedCookies(['nr_session' => $auth['session'], 'XSRF-TOKEN' => $auth['xsrf']])
             ->withHeaders([
@@ -934,7 +937,9 @@ PHP;
                 'file' => $file,
                 'purpose' => 'document',
             ]);
-        $resp->assertStatus(201);
+        if ($resp->getStatusCode() !== 201) {
+            $this->fail('Upload failed: '.json_encode($resp->json(), JSON_UNESCAPED_SLASHES));
+        }
 
         return (string) $resp->json('id');
     }

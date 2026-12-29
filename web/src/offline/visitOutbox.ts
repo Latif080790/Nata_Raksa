@@ -8,7 +8,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { SaveVisitInput, SyncPayload, Visit } from '../api/sprint2.ts'
 
-export type DraftStatus = 'queued' | 'synced' | 'conflict_review' | 'revoked_locked'
+export type DraftStatus = 'queued' | 'synced' | 'conflict_review' | 'revoked_locked' | 'mandate_revoked_locked'
 
 export type OfflineVisitDraft = {
   id: string
@@ -103,6 +103,14 @@ export type SyncTransport = {
   ) => Promise<Visit>
 }
 
+function isAuthorizationRevocation(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const candidate = error as { status?: unknown; code?: unknown }
+  return candidate.status === 401 || candidate.status === 403 ||
+    candidate.code === 'MANDATE_REVOKED' || candidate.code === 'MANDATE_EXPIRED'
+}
+
+
 export type SyncSummary = {
   attempted: number
   synced: number
@@ -173,6 +181,17 @@ export class VisitOutboxEngine {
     return lockedCount
   }
 
+  async lockMandate(personId: string, mandateId: string, reason = 'Mandat telah dicabut atau kedaluwarsa oleh server.'): Promise<number> {
+    const scoped = await this.listScoped(personId, mandateId)
+    let lockedCount = 0
+    for (const draft of scoped) {
+      if (draft.status === 'queued') {
+        await this.storage.put({ ...draft, status: 'mandate_revoked_locked', lastError: reason })
+        lockedCount++
+      }
+    }
+    return lockedCount
+  }
   syncAll(personId: string, mandateId: string, transport: SyncTransport): Promise<SyncSummary> {
     const lockKey = `${personId}:${mandateId}`
     const existing = this.inFlight.get(lockKey)
@@ -201,7 +220,7 @@ export class VisitOutboxEngine {
     }
     const drafts = await this.listScoped(personId, mandateId)
     for (const draft of drafts) {
-      if (draft.status === 'revoked_locked') {
+      if (draft.status === 'revoked_locked' || draft.status === 'mandate_revoked_locked') {
         summary.skippedLocked++
         continue
       }
@@ -235,11 +254,20 @@ export class VisitOutboxEngine {
           summary.synced++
         }
       } catch (err) {
-        await this.storage.put({
-          ...draft,
-          lastError: err instanceof Error ? err.message : 'Gagal menyinkronkan draf.'
-        })
-        summary.failed++
+        if (isAuthorizationRevocation(err)) {
+          await this.storage.put({
+            ...draft,
+            status: 'mandate_revoked_locked',
+            lastError: 'Mandat ditolak server; draf dikunci dan tidak akan dikirim ulang.'
+          })
+          summary.skippedLocked++
+        } else {
+          await this.storage.put({
+            ...draft,
+            lastError: err instanceof Error ? err.message : 'Gagal menyinkronkan draf.'
+          })
+          summary.failed++
+        }
       }
     }
     return summary

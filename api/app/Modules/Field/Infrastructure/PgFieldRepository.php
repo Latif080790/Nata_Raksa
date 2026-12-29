@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Field\Infrastructure;
 
+use App\Modules\Field\Domain\FieldWorkPort;
 use App\Modules\Field\Domain\FieldWorkPolicy;
+
 use App\Modules\Identity\Domain\MandateContext;
 use App\Modules\Identity\Domain\ProblemException;
 use Carbon\CarbonImmutable;
@@ -12,7 +14,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-final class PgFieldRepository
+final class PgFieldRepository implements FieldWorkPort
 {
     /**
      * @return array{rows: list<array<string, mixed>>, has_more: bool}
@@ -140,6 +142,43 @@ final class PgFieldRepository
 
         return $this->formatWork($row);
     }
+
+    /** @return array<string, mixed>|null */
+    public function find(string $woId, bool $forUpdate = false): ?array
+    {
+        $row = DB::selectOne(
+            'SELECT id, client_id, site_id, coverage_id, state, revision FROM field.wo WHERE id = ?::uuid'.($forUpdate ? ' FOR UPDATE' : ''),
+            [$woId]
+        );
+
+        return $row === null ? null : [
+            'id' => (string) $row->id,
+            'client_id' => (string) $row->client_id,
+            'site_id' => (string) $row->site_id,
+            'coverage_id' => $row->coverage_id !== null ? (string) $row->coverage_id : null,
+            'state' => (string) $row->state,
+            'revision' => (int) $row->revision,
+        ];
+    }
+
+    public function updateClassification(string $woId, string $classification, string $classifiedBy, string $proofId, int $revision): void
+    {
+        DB::update(
+            'UPDATE field.wo SET classification = ?, classified_by = ?::uuid, classification_proof_id = ?::uuid, revision = ? WHERE id = ?::uuid',
+            [$classification, $classifiedBy, $proofId, $revision, $woId]
+        );
+    }
+
+    public function countIncompleteForTicket(string $ticketId): int
+    {
+        $row = DB::selectOne(
+            "SELECT count(*)::int AS cnt FROM field.wo WHERE ticket_id = ?::uuid AND state NOT IN ('accepted', 'cancelled')",
+            [$ticketId]
+        );
+
+        return (int) ($row->cnt ?? 0);
+    }
+
 
     /**
      * @return array<string, mixed>

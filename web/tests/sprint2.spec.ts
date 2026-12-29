@@ -148,4 +148,48 @@ describe('Stage 2 API Parity & Offline-First Outbox Engine', () => {
     expect(httpCalls).toBe(0)
     expect(res.skippedLocked).toBe(1)
   })
+
+  it('locks the whole mandate after an authorization denial and never replays the draft', async () => {
+    const outbox = new VisitOutboxEngine(createMemoryOutboxStorage())
+    const personId = '10000000-1111-4222-8333-000000000008'
+    const mandateId = '32000000-1111-4222-8333-000000000022'
+
+    const draft = await outbox.enqueueDraft({
+      personId,
+      mandateId,
+      woId: '90000000-1111-4222-8333-000000000010',
+      assignmentId: '91000000-1111-4222-8333-000000000010',
+      baseRevision: 3,
+      arrivedAt: '2026-12-27T12:00:00Z',
+      worklog: 'Draf mandat dicabut'
+    })
+
+    let calls = 0
+    const denied = Object.assign(new Error('Mandat dicabut'), { status: 403, code: 'MANDATE_REVOKED' })
+    const first = await outbox.syncAll(personId, mandateId, {
+      async saveVisit() {
+        calls++
+        throw denied
+      }
+    })
+
+    expect(calls).toBe(1)
+    expect(first.attempted).toBe(1)
+    expect(first.skippedLocked).toBe(1)
+    expect((await outbox.listScoped(personId, mandateId))[0]).toMatchObject({
+      id: draft.id,
+      deviceOp: draft.deviceOp,
+      status: 'mandate_revoked_locked'
+    })
+
+    const second = await outbox.syncAll(personId, mandateId, {
+      async saveVisit() {
+        calls++
+        return { id: crypto.randomUUID(), wo_id: draft.woId, device_op: draft.deviceOp, revision: 4, state: 'recorded' }
+      }
+    })
+    expect(calls).toBe(1)
+    expect(second.attempted).toBe(0)
+    expect(second.skippedLocked).toBe(1)
+  })
 })

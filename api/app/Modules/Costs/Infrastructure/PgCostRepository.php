@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Costs\Infrastructure;
 
+use App\Modules\Field\Domain\FieldWorkPort;
 use App\Modules\Costs\Domain\CostAndQuotePolicy;
+
 use App\Modules\Identity\Application\TransactionalMandateRunner;
 use App\Modules\Identity\Domain\MandateContext;
 use App\Modules\Identity\Domain\ProblemException;
@@ -12,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 
 final class PgCostRepository
 {
+    public function __construct(private readonly FieldWorkPort $fieldWork) {}
+
     /**
      * @return array{id: string, state: string, revision: int}
      */
@@ -24,40 +28,24 @@ final class PgCostRepository
         string $reason,
         string $proofId,
     ): array {
-        $wo = DB::selectOne(
-            'SELECT id, client_id, site_id, coverage_id, state, revision FROM field.wo WHERE id = ?::uuid FOR UPDATE',
-            [$woId]
-        );
+        $wo = $this->fieldWork->find($woId, true);
         if ($wo === null) {
             throw ProblemException::notFound('Perintah kerja tidak ditemukan.');
         }
-        if ((string) $wo->site_id !== $mandate->siteId) {
+        if ($wo['site_id'] !== $mandate->siteId) {
             throw ProblemException::forbidden('Perintah kerja berada di luar lokasi mandat.');
         }
-        if ((int) $wo->revision !== $baseRevision) {
-            throw ProblemException::conflict(
-                'REVISION_CONFLICT',
-                'Revisi perintah kerja sudah berubah.',
-                (int) $wo->revision
-            );
+        if ($wo['revision'] !== $baseRevision) {
+            throw ProblemException::conflict('REVISION_CONFLICT', 'Revisi perintah kerja sudah berubah.', $wo['revision']);
         }
 
-        $tariff = $this->loadActiveTariff($wo->coverage_id !== null ? (string) $wo->coverage_id : null);
-        $k01 = $this->loadActiveSetting((string) $wo->client_id, (string) $wo->site_id, $wo->coverage_id !== null ? (string) $wo->coverage_id : null, 'K01');
-
+        $tariff = $this->loadActiveTariff($wo['coverage_id']);
+        $k01 = $this->loadActiveSetting($wo['client_id'], $wo['site_id'], $wo['coverage_id'], 'K01');
         $classification = CostAndQuotePolicy::classifyWork($durationMinutes, $usesParts, $tariff, $k01);
-        $newRev = ((int) $wo->revision) + 1;
+        $newRev = $wo['revision'] + 1;
+        $this->fieldWork->updateClassification($woId, $classification, $mandate->mandateId, $proofId, $newRev);
 
-        DB::update(
-            'UPDATE field.wo SET classification = ?, classified_by = ?::uuid, classification_proof_id = ?::uuid, revision = ? WHERE id = ?::uuid',
-            [$classification, $mandate->mandateId, $proofId, $newRev, $woId]
-        );
-
-        return [
-            'id' => (string) $wo->id,
-            'state' => $classification,
-            'revision' => $newRev,
-        ];
+        return ['id' => $wo['id'], 'state' => $classification, 'revision' => $newRev];
     }
 
     /**
@@ -72,26 +60,19 @@ final class PgCostRepository
         string $currency,
         string $scope,
     ): array {
-        $wo = DB::selectOne(
-            'SELECT id, client_id, site_id, coverage_id, state, revision FROM field.wo WHERE id = ?::uuid',
-            [$woId]
-        );
+        $wo = $this->fieldWork->find($woId);
         if ($wo === null) {
             throw ProblemException::notFound('Perintah kerja tidak ditemukan.');
         }
-        if ((string) $wo->site_id !== $mandate->siteId) {
+        if ($wo['site_id'] !== $mandate->siteId) {
             throw ProblemException::forbidden('Perintah kerja berada di luar lokasi mandat.');
         }
-        if ((int) $wo->revision !== $baseRevision) {
-            throw ProblemException::conflict(
-                'REVISION_CONFLICT',
-                'Revisi perintah kerja sudah berubah.',
-                (int) $wo->revision
-            );
+        if ($wo['revision'] !== $baseRevision) {
+            throw ProblemException::conflict('REVISION_CONFLICT', 'Revisi perintah kerja sudah berubah.', $wo['revision']);
         }
 
-        $tariff = $this->loadActiveTariff($wo->coverage_id !== null ? (string) $wo->coverage_id : null);
-        $k02 = $this->loadActiveSetting((string) $wo->client_id, (string) $wo->site_id, $wo->coverage_id !== null ? (string) $wo->coverage_id : null, 'K02');
+        $tariff = $this->loadActiveTariff($wo['coverage_id']);
+        $k02 = $this->loadActiveSetting($wo['client_id'], $wo['site_id'], $wo['coverage_id'], 'K02');
         $totals = CostAndQuotePolicy::calculateQuoteTotals($lines, $tariff, $k02);
 
         $maxRevRow = DB::selectOne(
@@ -382,16 +363,8 @@ final class PgCostRepository
         // Pastikan satu fin.obligation per WO: 'deposit' jika outlet/terms terhubung ke fin.wallet_site
         $existingOb = DB::selectOne('SELECT id FROM fin.obligation WHERE wo_id = ?::uuid', [(string) $q->wo_id]);
         if ($existingOb === null) {
-            $hasWallet = DB::selectOne(
-                'SELECT ws.id FROM field.wo w
-                 JOIN nr.coverage cv ON cv.id = w.coverage_id
-                 JOIN fin.wallet_site ws ON ws.site_id = w.site_id
-                   AND ws.terms_id = cv.terms_id
-                   AND ws.contract_id = cv.contract_id
-                 WHERE w.id = ?::uuid',
-                [(string) $q->wo_id]
-            );
-            $method = $hasWallet !== null ? 'deposit' : 'invoice';
+            $hasWallet = $this->walletForWorkOrder((string) $q->wo_id);
+            $method = $hasWallet ? 'deposit' : 'invoice';
             DB::insert(
                 'INSERT INTO fin.obligation (client_id, site_id, wo_id, source_key, method)
                  VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?)
@@ -435,9 +408,9 @@ final class PgCostRepository
             throw ProblemException::conflict('QUOTE_SUPERSEDED', 'RAB ini sudah digantikan revisi yang lebih baru.');
         }
 
-        $wo = DB::selectOne('SELECT coverage_id FROM field.wo WHERE id = ?::uuid', [(string) $old->wo_id]);
-        $tariff = $this->loadActiveTariff($wo !== null && $wo->coverage_id !== null ? (string) $wo->coverage_id : null);
-        $k02 = $this->loadActiveSetting((string) $old->client_id, (string) $old->site_id, $wo !== null && $wo->coverage_id !== null ? (string) $wo->coverage_id : null, 'K02');
+        $wo = $this->fieldWork->find((string) $old->wo_id);
+        $tariff = $this->loadActiveTariff($wo['coverage_id'] ?? null);
+        $k02 = $this->loadActiveSetting((string) $old->client_id, (string) $old->site_id, $wo['coverage_id'] ?? null, 'K02');
         $totals = CostAndQuotePolicy::calculateQuoteTotals($lines, $tariff, $k02);
 
         $maxRevRow = DB::selectOne(
@@ -535,11 +508,11 @@ final class PgCostRepository
         string $qty,
         string $unit,
     ): array {
-        $wo = DB::selectOne('SELECT id, client_id, site_id FROM field.wo WHERE id = ?::uuid', [$woId]);
+        $wo = $this->fieldWork->find($woId);
         if ($wo === null) {
             throw ProblemException::notFound('Perintah kerja tidak ditemukan.');
         }
-        if ((string) $wo->site_id !== $mandate->siteId) {
+        if ($wo['site_id'] !== $mandate->siteId) {
             throw ProblemException::forbidden('Perintah kerja berada di luar lokasi mandat.');
         }
 
@@ -547,7 +520,7 @@ final class PgCostRepository
             'INSERT INTO costs.material_request (client_id, site_id, wo_id, requester_id, sku, qty, unit, state, revision)
              VALUES (?::uuid, ?::uuid, ?::uuid, ?::uuid, ?, ?::numeric, ?, ?, 1)
              RETURNING id, state, revision',
-            [(string) $wo->client_id, (string) $wo->site_id, $woId, $mandate->personId, $sku, $qty, $unit, 'requested']
+            [$wo['client_id'], $wo['site_id'], $woId, $mandate->personId, $sku, $qty, $unit, 'requested']
         );
 
         return ['id' => (string) $row->id, 'state' => (string) $row->state, 'revision' => (int) $row->revision];
@@ -637,7 +610,10 @@ final class PgCostRepository
             throw ProblemException::conflict('INVALID_STATE', 'RAB tidak aktif untuk dasar pembelian.');
         }
 
-        $wo = DB::selectOne('SELECT coverage_id FROM field.wo WHERE id = ?::uuid', [$woId]);
+        $wo = $this->fieldWork->find($woId);
+        if ($wo === null) {
+            throw ProblemException::notFound('Perintah kerja tidak ditemukan.');
+        }
         $sumRow = DB::selectOne(
             'SELECT COALESCE(SUM(amount), 0) AS total FROM costs.purchase
              WHERE wo_id = ?::uuid AND state <> ?',
@@ -647,7 +623,7 @@ final class PgCostRepository
         $i01 = $this->loadActiveSetting(
             (string) $q->client_id,
             (string) $q->site_id,
-            $wo !== null && $wo->coverage_id !== null ? (string) $wo->coverage_id : null,
+            $wo['coverage_id'],
             'I01'
         );
 
@@ -739,11 +715,11 @@ final class PgCostRepository
         string $occurredAt,
         string $proofId,
     ): array {
-        $wo = DB::selectOne('SELECT id, client_id, site_id FROM field.wo WHERE id = ?::uuid', [$woId]);
+        $wo = $this->fieldWork->find($woId);
         if ($wo === null) {
             throw ProblemException::notFound('Perintah kerja tidak ditemukan.');
         }
-        if ((string) $wo->site_id !== $mandate->siteId) {
+        if ($wo['site_id'] !== $mandate->siteId) {
             throw ProblemException::forbidden('Perintah kerja berada di luar lokasi mandat.');
         }
 
@@ -761,7 +737,7 @@ final class PgCostRepository
             $moveRows = DB::select(
                 'SELECT movement, qty::text AS qty FROM costs.stock_move
                  WHERE client_id = ?::uuid AND site_id = ?::uuid AND sku = ? AND unit = ?',
-                [(string) $wo->client_id, (string) $wo->site_id, $sku, $unit]
+                [$wo['client_id'], $wo['site_id'], $sku, $unit]
             );
             $moves = array_map(
                 static fn ($r): array => ['movement' => (string) $r->movement, 'qty' => (string) $r->qty],
@@ -795,6 +771,26 @@ final class PgCostRepository
 
         return ['id' => (string) $row->id, 'state' => $movement, 'revision' => 1];
     }
+
+    private function walletForWorkOrder(string $woId): bool
+    {
+        $wo = $this->fieldWork->find($woId);
+        if ($wo === null || $wo['coverage_id'] === null) {
+            return false;
+        }
+
+        $row = DB::selectOne(
+            'SELECT ws.id FROM nr.coverage cv
+             JOIN fin.wallet_site ws ON ws.site_id = ?::uuid
+               AND ws.terms_id = cv.terms_id
+               AND ws.contract_id = cv.contract_id
+             WHERE cv.id = ?::uuid',
+            [$wo['site_id'], $wo['coverage_id']]
+        );
+
+        return $row !== null;
+    }
+
 
     /**
      * @return array<string, mixed>|null

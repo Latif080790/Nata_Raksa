@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Modules\Service\Infrastructure;
 
+use App\Modules\Field\Domain\FieldWorkPort;
 use App\Modules\Identity\Domain\MandateContext;
+
 use App\Modules\Identity\Domain\ProblemException;
 use App\Modules\Service\Domain\SlaClockCalculator;
 use Carbon\CarbonImmutable;
@@ -17,6 +19,7 @@ final class PgServiceOperationsRepository
     /**
      * Membuka tiket korektif terpisah dari temuan kerusakan baru saat pemeliharaan berkala (AST04 / R19 / BP-07).
      */
+    public function __construct(private readonly FieldWorkPort $fieldWork) {}
     public function createPreventiveDefectTicket(
         MandateContext $mandate,
         string $requestId,
@@ -522,11 +525,7 @@ final class PgServiceOperationsRepository
         }
 
         // T14: Tiket induk tidak boleh ditutup apabila masih ada WO aktif yang belum diterima (accepted/cancelled)
-        $incompleteWoRow = DB::selectOne(
-            "SELECT count(*)::int AS cnt FROM field.wo WHERE ticket_id = ?::uuid AND state NOT IN ('accepted', 'cancelled')",
-            [$ticketId]
-        );
-        $incompleteCount = (int) ($incompleteWoRow->cnt ?? 0);
+        $incompleteCount = $this->fieldWork->countIncompleteForTicket($ticketId);
         if ($incompleteCount > 0) {
             throw ProblemException::conflict(
                 'INCOMPLETE_WORK_ORDERS',
@@ -1037,11 +1036,8 @@ final class PgServiceOperationsRepository
             throw ProblemException::notFound('Tiket tidak ditemukan dalam cakupan outlet Anda.');
         }
 
-        $wo = DB::selectOne(
-            'SELECT id FROM field.wo WHERE id = ?::uuid AND site_id = ?::uuid',
-            [$originalWoId, (string) $ticket->site_id]
-        );
-        if ($wo === null) {
+        $wo = $this->fieldWork->find($originalWoId);
+        if ($wo === null || $wo['site_id'] !== (string) $ticket->site_id) {
             throw ProblemException::notFound('Perintah kerja (WO) asal tidak ditemukan pada outlet ini.');
         }
 
